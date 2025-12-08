@@ -6,7 +6,7 @@ dotenv.config();
 
 const userService = require("./user-service.js");
 
-//  NEW: JWT / Passport imports
+// JWT / Passport imports
 const passport = require("passport");
 const passportJWT = require("passport-jwt");
 const jwt = require("jsonwebtoken");
@@ -19,14 +19,10 @@ const JwtStrategy = passportJWT.Strategy;
 const ExtractJwt = passportJWT.ExtractJwt;
 
 let jwtOptions = {};
-// Expect header: Authorization: jwt <TOKEN>
 jwtOptions.jwtFromRequest = ExtractJwt.fromAuthHeaderWithScheme("jwt");
 jwtOptions.secretOrKey = process.env.JWT_SECRET;
 
-// When a valid token is received, jwt_payload is what we signed in /login
 const strategy = new JwtStrategy(jwtOptions, (jwt_payload, next) => {
-  // We don't need to look up the user again; just trust the payload
-  // and make it available as req.user
   if (jwt_payload && jwt_payload._id && jwt_payload.userName) {
     return next(null, jwt_payload);
   } else {
@@ -40,15 +36,20 @@ app.use(express.json());
 app.use(cors());
 app.use(passport.initialize());
 
-// ---------- Initialize MongoDB Connection ----------
-// Connect once when the module loads
-let dbConnectionPromise = userService.connect();
+let dbConnectionPromise = null;
+
+function getDbConnection() {
+  if (!dbConnectionPromise) {
+    dbConnectionPromise = userService.connect();
+  }
+  return dbConnectionPromise;
+}
 
 // ---------- Routes ----------
 
 // Register
 app.post("/api/user/register", (req, res) => {
-  dbConnectionPromise
+  getDbConnection()
     .then(() => userService.registerUser(req.body))
     .then((msg) => {
       res.json({ message: msg });
@@ -58,23 +59,21 @@ app.post("/api/user/register", (req, res) => {
     });
 });
 
-// Login – UPDATED to return a JWT token
+// Login
 app.post("/api/user/login", (req, res) => {
-  dbConnectionPromise
+  getDbConnection()
     .then(() => userService.checkUser(req.body))
     .then((user) => {
-      // user should contain _id and userName from MongoDB
       const payload = {
         _id: user._id,
         userName: user.userName,
       };
 
-      // Sign the payload into a JWT
       const token = jwt.sign(payload, process.env.JWT_SECRET);
 
       res.json({
         message: "login successful",
-        token: token, // <--- front-end will store this
+        token: token,
       });
     })
     .catch((msg) => {
@@ -82,13 +81,12 @@ app.post("/api/user/login", (req, res) => {
     });
 });
 
-// All favourites routes are now PROTECTED with passport.authenticate
-
+// Get Favourites (Protected)
 app.get(
   "/api/user/favourites",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
-    dbConnectionPromise
+    getDbConnection()
       .then(() => userService.getFavourites(req.user._id))
       .then((data) => {
         res.json(data);
@@ -99,11 +97,12 @@ app.get(
   }
 );
 
+// Add Favourite (Protected)
 app.put(
   "/api/user/favourites/:id",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
-    dbConnectionPromise
+    getDbConnection()
       .then(() => userService.addFavourite(req.user._id, req.params.id))
       .then((data) => {
         res.json(data);
@@ -114,11 +113,12 @@ app.put(
   }
 );
 
+// Remove Favourite (Protected)
 app.delete(
   "/api/user/favourites/:id",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
-    dbConnectionPromise
+    getDbConnection()
       .then(() => userService.removeFavourite(req.user._id, req.params.id))
       .then((data) => {
         res.json(data);
@@ -130,8 +130,8 @@ app.delete(
 );
 
 // ---------- For Local Development ----------
-if (process.env.NODE_ENV !== 'production') {
-  dbConnectionPromise
+if (process.env.NODE_ENV !== "production") {
+  getDbConnection()
     .then(() => {
       app.listen(HTTP_PORT, () => {
         console.log("API listening on: " + HTTP_PORT);
