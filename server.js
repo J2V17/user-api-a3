@@ -40,12 +40,16 @@ app.use(express.json());
 app.use(cors());
 app.use(passport.initialize());
 
+// ---------- Initialize MongoDB Connection ----------
+// Connect once when the module loads
+let dbConnectionPromise = userService.connect();
+
 // ---------- Routes ----------
 
 // Register
 app.post("/api/user/register", (req, res) => {
-  userService
-    .registerUser(req.body)
+  dbConnectionPromise
+    .then(() => userService.registerUser(req.body))
     .then((msg) => {
       res.json({ message: msg });
     })
@@ -56,8 +60,8 @@ app.post("/api/user/register", (req, res) => {
 
 // Login – UPDATED to return a JWT token
 app.post("/api/user/login", (req, res) => {
-  userService
-    .checkUser(req.body)
+  dbConnectionPromise
+    .then(() => userService.checkUser(req.body))
     .then((user) => {
       // user should contain _id and userName from MongoDB
       const payload = {
@@ -84,8 +88,8 @@ app.get(
   "/api/user/favourites",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
-    userService
-      .getFavourites(req.user._id)
+    dbConnectionPromise
+      .then(() => userService.getFavourites(req.user._id))
       .then((data) => {
         res.json(data);
       })
@@ -99,8 +103,8 @@ app.put(
   "/api/user/favourites/:id",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
-    userService
-      .addFavourite(req.user._id, req.params.id)
+    dbConnectionPromise
+      .then(() => userService.addFavourite(req.user._id, req.params.id))
       .then((data) => {
         res.json(data);
       })
@@ -114,8 +118,8 @@ app.delete(
   "/api/user/favourites/:id",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
-    userService
-      .removeFavourite(req.user._id, req.params.id)
+    dbConnectionPromise
+      .then(() => userService.removeFavourite(req.user._id, req.params.id))
       .then((data) => {
         res.json(data);
       })
@@ -125,16 +129,19 @@ app.delete(
   }
 );
 
-// ---------- Start Server ----------
-
-userService
-  .connect()
-  .then(() => {
-    app.listen(HTTP_PORT, () => {
-      console.log("API listening on: " + HTTP_PORT);
+// ---------- For Local Development ----------
+if (process.env.NODE_ENV !== 'production') {
+  dbConnectionPromise
+    .then(() => {
+      app.listen(HTTP_PORT, () => {
+        console.log("API listening on: " + HTTP_PORT);
+      });
+    })
+    .catch((err) => {
+      console.log("unable to start the server: " + err);
+      process.exit();
     });
-  })
-  .catch((err) => {
-    console.log("unable to start the server: " + err);
-    process.exit();
-  });
+}
+
+// ---------- Export for Vercel ----------
+module.exports = app;
